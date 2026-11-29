@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">ORANGE СЕРВИС</string>
+    <string name="service_title">ORANGE</string>
+    <string name="service_address">г. Липецк, ул. Московская 79В (ОРАНЖ-МОТО)</string>
+    <string name="service_phone">+7 (910) 739-22-32</string>
+    <string name="service_hours">Ежедневно 9:00–19:00</string>
+    <string name="service_map_url">https://yandex.ru/profile/31466789792</string>
+</resources>

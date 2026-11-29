@@ -1,0 +1,8 @@
+{
+  "name": "ORANGE СЕРВИС",
+  "description": "Управление сервисным центром мототехники: онлайн/офлайн записи, заказ-наряды, календарь постов, каталог запчастей и норма-часов, оплаты и аналитика.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
