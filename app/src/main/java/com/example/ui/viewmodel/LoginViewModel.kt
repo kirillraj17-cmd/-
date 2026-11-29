@@ -66,18 +66,15 @@ class LoginViewModel : ViewModel() {
             val state = _uiState.value
             val valid = when (state.selectedRole) {
                 UserRole.OWNER -> {
-                    state.username.isNotBlank() && (state.password.isBlank() || state.password == "1111" || state.password.length >= 4)
+                    state.username.trim().equals("owner", ignoreCase = true) && state.password == "1111"
                 }
-                UserRole.MANAGER -> {
-                    state.username.isNotBlank() && (state.password.isBlank() || state.password == "2222" || state.password.length >= 4)
-                }
-                UserRole.MASTER -> {
-                    state.username.isNotBlank() && (state.password.isBlank() || state.password == "3333" || state.password.length >= 4)
+                UserRole.MANAGER, UserRole.MASTER -> {
+                    state.username.isNotBlank() && state.password.trim().length >= 4
                 }
                 UserRole.CLIENT -> {
                     val phoneToCheck = if (state.clientPhone.isNotBlank()) state.clientPhone else state.username
                     val norm = Validators.normalizePhone(phoneToCheck)
-                    norm.length >= 10
+                    norm.length >= 10 && state.password.trim().isNotEmpty()
                 }
             }
 
@@ -85,8 +82,8 @@ class LoginViewModel : ViewModel() {
                 _uiState.update { it.copy(isLoading = false, isAuthenticated = true) }
             } else {
                 val errorMsg = when (state.selectedRole) {
-                    UserRole.CLIENT -> "Укажите корректный номер телефона (не менее 10 цифр)"
-                    else -> "Неверный логин или пароль/ПИН-код (попробуйте 1111 / 2222 / 3333)"
+                    UserRole.CLIENT -> "Укажите корректный номер телефона и пароль"
+                    else -> "Неверный логин или пароль"
                 }
                 _uiState.update { it.copy(isLoading = false, errorMessage = errorMsg) }
             }

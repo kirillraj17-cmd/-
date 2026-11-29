@@ -16,6 +16,7 @@ import com.example.data.local.PartEntity
 import com.example.data.local.PaymentEntity
 import com.example.data.local.SeedData
 import com.example.data.local.ServiceBlockEntity
+import com.example.data.local.StaffUserEntity
 import com.example.data.local.WorkCatalogEntity
 import com.example.domain.OrderStatus
 import com.example.domain.ScheduleUtils
@@ -24,6 +25,8 @@ import com.example.domain.UserRole
 import com.example.domain.Validators
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -32,6 +35,12 @@ import java.time.format.DateTimeFormatter
 sealed class ActionResult<out T> {
     data class Success<T>(val data: T) : ActionResult<T>()
     data class Error(val message: String) : ActionResult<Nothing>()
+}
+
+sealed class UnifiedAuthResult {
+    data class ClientSuccess(val client: ClientEntity) : UnifiedAuthResult()
+    data class StaffSuccess(val staff: StaffUserEntity) : UnifiedAuthResult()
+    data class Error(val message: String) : UnifiedAuthResult()
 }
 
 class ServiceRepository(
@@ -43,6 +52,7 @@ class ServiceRepository(
     private val masterDao = db.masterDao()
     private val catalogDao = db.catalogDao()
     private val opsDao = db.operationsDao()
+    private val staffDao = db.staffDao()
 
     val importState: StateFlow<CatalogImportState> = importer.state
 
@@ -56,9 +66,23 @@ class ServiceRepository(
     val allFeedback: Flow<List<FeedbackEntity>> = opsDao.observeAllFeedback()
     val auditEvents: Flow<List<AuditEventEntity>> = opsDao.observeAuditEvents()
     val allNotifications: Flow<List<NotificationEntity>> = opsDao.observeAllNotifications()
+    val allStaffUsers: Flow<List<StaffUserEntity>> = staffDao.observeAllStaffUsers()
+
+    private val initMutex = Mutex()
+    @Volatile
+    private var isInitialized = false
 
     fun observeNotificationsForClient(phone: String): Flow<List<NotificationEntity>> =
         opsDao.observeNotificationsForClient(phone)
+
+    fun observeBookingsForClient(phone: String): Flow<List<BookingEntity>> =
+        bookingDao.observeBookingsByPhone(phone)
+
+    fun observeClient(phone: String): Flow<ClientEntity?> =
+        clientDao.observeClientByPhone(phone)
+
+    fun searchClients(query: String): Flow<List<ClientEntity>> =
+        clientDao.searchClients(query.trim())
 
     suspend fun markNotificationRead(id: Long) = opsDao.markNotificationRead(id)
 
@@ -68,8 +92,14 @@ class ServiceRepository(
     val workModels: Flow<List<String>> = catalogDao.observeWorkModels()
 
     suspend fun initialize() {
-        SeedData.seedIfEmpty(db)
-        importer.importIfNeeded()
+        if (isInitialized) return
+        initMutex.withLock {
+            if (!isInitialized) {
+                SeedData.seedIfEmpty(db)
+                importer.importIfNeeded()
+                isInitialized = true
+            }
+        }
     }
 
     fun observeBooking(id: Long): Flow<BookingEntity?> = bookingDao.observeBookingById(id)
@@ -130,9 +160,10 @@ class ServiceRepository(
         val time = ScheduleUtils.parseTimeOrNull(timeStr)
             ?: return ActionResult.Error("Выберите корректное время")
 
+        initialize()
         val duration = ServiceConfig.serviceDuration(serviceType)
         val existing = bookingDao.getAllBookingsOnce()
-        val blocks = opsDao.observeAllBlocksOnceSafe()
+        val blocks = opsDao.getAllBlocksOnce()
         if (ScheduleUtils.slotConflicts(date, time, duration, existing, blocks)) {
             return ActionResult.Error("Выбранное время уже занято на этом посту")
         }
@@ -176,7 +207,8 @@ class ServiceRepository(
                     engineNo = existingClient?.engineNo ?: "",
                     vehicleYear = vehicleYear.trim().ifEmpty { existingClient?.vehicleYear ?: "" },
                     notes = existingClient?.notes ?: "",
-                    createdAt = existingClient?.createdAt ?: nowIso
+                    createdAt = existingClient?.createdAt ?: nowIso,
+                    password = existingClient?.password ?: ""
                 )
             )
             logAudit(
@@ -198,25 +230,6 @@ class ServiceRepository(
             )
         }
         return ActionResult.Success(newId)
-    }
-
-    private suspend fun com.example.data.local.OperationsDao.observeAllBlocksOnceSafe(): List<ServiceBlockEntity> {
-        return db.openHelper.readableDatabase.query("SELECT id, blockDate, blockTime, durationMin, reason, createdAt FROM service_blocks").use { c ->
-            val list = mutableListOf<ServiceBlockEntity>()
-            while (c.moveToNext()) {
-                list.add(
-                    ServiceBlockEntity(
-                        id = c.getLong(0),
-                        blockDate = c.getString(1),
-                        blockTime = c.getString(2),
-                        durationMin = c.getInt(3),
-                        reason = c.getString(4),
-                        createdAt = c.getString(5)
-                    )
-                )
-            }
-            list
-        }
     }
 
     suspend fun transitionBookingStatus(
@@ -296,7 +309,7 @@ class ServiceRepository(
         val time = ScheduleUtils.parseTimeOrNull(newTimeStr)
             ?: return ActionResult.Error("Некорректное время")
         val all = bookingDao.getAllBookingsOnce()
-        val blocks = opsDao.observeAllBlocksOnceSafe()
+        val blocks = opsDao.getAllBlocksOnce()
         if (ScheduleUtils.slotConflicts(date, time, booking.durationMin, all, blocks, excludeBookingId = bookingId)) {
             return ActionResult.Error("Выбранное время занято")
         }
@@ -655,25 +668,24 @@ class ServiceRepository(
     }
 
     suspend fun loginClient(phone: String, password: String): ActionResult<ClientEntity> {
+        initialize()
         val normPhone = Validators.normalizePhone(phone)
         if (normPhone.length < 10) {
             return ActionResult.Error("Укажите корректный номер телефона (не менее 10 цифр)")
         }
+        val inputPass = password.trim()
+        if (inputPass.isEmpty()) {
+            return ActionResult.Error("Введите пароль")
+        }
         val client = clientDao.getClientByPhone(normPhone)
-            ?: return ActionResult.Error("Клиент с номером $normPhone не зарегистрирован. Нажмите «Зарегистрироваться» ниже.")
+            ?: return ActionResult.Error("Клиент с номером $normPhone не зарегистрирован. Нажмите «Зарегистрируйтесь» ниже.")
 
         val storedPass = client.password.trim()
-        val inputPass = password.trim()
-
-        val isValid = when {
-            storedPass.isEmpty() -> true
-            storedPass == inputPass -> true
-            storedPass == "1234" && (inputPass == "1234" || inputPass.isEmpty()) -> true
-            else -> false
+        if (storedPass.isEmpty()) {
+            return ActionResult.Error("Для номера $normPhone пароль ещё не задан. Нажмите «Зарегистрируйтесь», чтобы установить пароль.")
         }
-
-        if (!isValid) {
-            return ActionResult.Error("Неверный пароль. Попробуйте еще раз.")
+        if (storedPass != inputPass) {
+            return ActionResult.Error("Неверный пароль. Попробуйте ещё раз.")
         }
 
         logAudit(
@@ -687,7 +699,187 @@ class ServiceRepository(
         return ActionResult.Success(client)
     }
 
+    suspend fun loginStaff(username: String, password: String): ActionResult<StaffUserEntity> {
+        initialize()
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        if (cleanUser.isEmpty() || cleanPass.isEmpty()) {
+            return ActionResult.Error("Введите логин и пароль")
+        }
+        val staff = staffDao.getStaffByUsername(cleanUser)
+            ?: return ActionResult.Error("Неверный логин или пароль")
+        if (!staff.isActive) {
+            return ActionResult.Error("Учётная запись сотрудника отключена")
+        }
+        if (staff.password != cleanPass) {
+            return ActionResult.Error("Неверный логин или пароль")
+        }
+        val staffRole = UserRole.entries.firstOrNull { it.key == staff.role } ?: UserRole.MASTER
+        logAudit(
+            role = staffRole,
+            actorName = staff.fullName,
+            action = "staff_login",
+            entityType = "staff",
+            entityId = staff.id.toString(),
+            details = "${staff.username} (${staff.positionTitle})"
+        )
+        return ActionResult.Success(staff)
+    }
+
+    suspend fun loginUnified(identifier: String, password: String): UnifiedAuthResult {
+        initialize()
+        val cleanId = identifier.trim()
+        val cleanPass = password.trim()
+        if (cleanId.isEmpty() || cleanPass.isEmpty()) {
+            return UnifiedAuthResult.Error("Введите телефон или логин и пароль")
+        }
+
+        val staff = staffDao.getStaffByUsername(cleanId)
+        if (staff != null) {
+            if (!staff.isActive) {
+                return UnifiedAuthResult.Error("Учётная запись сотрудника отключена")
+            }
+            if (staff.password != cleanPass) {
+                return UnifiedAuthResult.Error("Неверный логин или пароль")
+            }
+            val staffRole = UserRole.entries.firstOrNull { it.key == staff.role } ?: UserRole.MASTER
+            logAudit(
+                role = staffRole,
+                actorName = staff.fullName,
+                action = "staff_login",
+                entityType = "staff",
+                entityId = staff.id.toString(),
+                details = "${staff.username} (${staff.positionTitle})"
+            )
+            return UnifiedAuthResult.StaffSuccess(staff)
+        }
+
+        val normPhone = Validators.normalizePhone(cleanId)
+        if (normPhone.length >= 10) {
+            return when (val res = loginClient(normPhone, cleanPass)) {
+                is ActionResult.Success -> UnifiedAuthResult.ClientSuccess(res.data)
+                is ActionResult.Error -> UnifiedAuthResult.Error(res.message)
+            }
+        }
+
+        return UnifiedAuthResult.Error("Неверный логин/телефон или пароль")
+    }
+
+    suspend fun saveStaffUser(
+        user: StaffUserEntity,
+        actorRole: UserRole,
+        actorName: String
+    ): ActionResult<StaffUserEntity> {
+        initialize()
+        val cleanUsername = user.username.trim()
+        val cleanFullName = user.fullName.trim()
+        val cleanPosition = user.positionTitle.trim()
+        val cleanPassword = user.password.trim()
+        val roleEnum = UserRole.entries.firstOrNull { it.key == user.role && it != UserRole.CLIENT }
+            ?: return ActionResult.Error("Выберите корректную роль доступа")
+
+        if (cleanUsername.length < 3) {
+            return ActionResult.Error("Логин должен содержать минимум 3 символа")
+        }
+        if (cleanUsername.any { it.isWhitespace() }) {
+            return ActionResult.Error("Логин не должен содержать пробелы")
+        }
+        if (cleanFullName.length < 2) {
+            return ActionResult.Error("Укажите имя сотрудника")
+        }
+        if (cleanPosition.length < 2) {
+            return ActionResult.Error("Укажите должность сотрудника")
+        }
+        if (cleanPassword.length < 4) {
+            return ActionResult.Error("Пароль должен содержать минимум 4 символа")
+        }
+
+        val duplicate = staffDao.getStaffByUsername(cleanUsername)
+        if (duplicate != null && duplicate.id != user.id) {
+            return ActionResult.Error("Логин «$cleanUsername» уже занят")
+        }
+
+        if (user.id != 0L) {
+            val existing = staffDao.getStaffById(user.id)
+            if (existing != null &&
+                existing.role == UserRole.OWNER.key &&
+                existing.isActive &&
+                (!user.isActive || roleEnum != UserRole.OWNER)
+            ) {
+                if (staffDao.countActiveOwners() <= 1) {
+                    return ActionResult.Error("Нельзя отключить или понизить единственного активного владельца")
+                }
+            }
+        }
+
+        var savedUser = user
+        db.withTransaction {
+            var linkedMasterId = user.masterId
+            if (roleEnum == UserRole.MASTER) {
+                val targetMasterId = linkedMasterId ?: ((masterDao.getAllMastersOnce().maxOfOrNull { it.userId } ?: 0L) + 1L)
+                val existingMaster = masterDao.getMaster(targetMasterId)
+                masterDao.upsertMaster(
+                    MasterEntity(
+                        userId = targetMasterId,
+                        name = cleanFullName,
+                        phone = existingMaster?.phone ?: "",
+                        isActive = user.isActive
+                    )
+                )
+                linkedMasterId = targetMasterId
+            }
+
+            val nowIso = LocalDateTime.now().toString()
+            val candidate = user.copy(
+                username = cleanUsername,
+                fullName = cleanFullName,
+                positionTitle = cleanPosition,
+                role = roleEnum.key,
+                password = cleanPassword,
+                masterId = linkedMasterId,
+                createdAt = user.createdAt.ifBlank { nowIso }
+            )
+            val rowId = staffDao.upsertStaffUser(candidate)
+            savedUser = if (candidate.id == 0L) candidate.copy(id = rowId) else candidate
+
+            logAudit(
+                role = actorRole,
+                actorName = actorName,
+                action = if (user.id == 0L) "create_staff_user" else "update_staff_user",
+                entityType = "staff",
+                entityId = savedUser.id.toString(),
+                details = "${savedUser.username} · ${savedUser.fullName} (${savedUser.positionTitle})"
+            )
+        }
+        return ActionResult.Success(savedUser)
+    }
+
+    suspend fun deleteStaffUser(
+        staffId: Long,
+        actorRole: UserRole,
+        actorName: String
+    ): ActionResult<Unit> {
+        val existing = staffDao.getStaffById(staffId)
+            ?: return ActionResult.Error("Сотрудник не найден")
+        if (existing.role == UserRole.OWNER.key && existing.isActive && staffDao.countActiveOwners() <= 1) {
+            return ActionResult.Error("Нельзя удалить единственного владельца")
+        }
+        db.withTransaction {
+            staffDao.deleteStaffUser(staffId)
+            logAudit(
+                role = actorRole,
+                actorName = actorName,
+                action = "delete_staff_user",
+                entityType = "staff",
+                entityId = staffId.toString(),
+                details = "${existing.username} · ${existing.fullName}"
+            )
+        }
+        return ActionResult.Success(Unit)
+    }
+
     suspend fun registerClient(phone: String, fullName: String, password: String): ActionResult<ClientEntity> {
+        initialize()
         val normPhone = Validators.normalizePhone(phone)
         if (normPhone.length < 10) {
             return ActionResult.Error("Укажите корректный номер телефона (не менее 10 цифр)")
@@ -702,44 +894,47 @@ class ServiceRepository(
         }
 
         val existing = clientDao.getClientByPhone(normPhone)
-        val nowIso = LocalDateTime.now().toString()
-
-        val savedClient = if (existing != null) {
-            val updated = existing.copy(
-                fullName = cleanName,
-                password = cleanPass
-            )
-            clientDao.upsertClient(updated)
-            updated
-        } else {
-            val newEntity = ClientEntity(
-                phone = normPhone,
-                fullName = cleanName,
-                password = cleanPass,
-                createdAt = nowIso
-            )
-            clientDao.upsertClient(newEntity)
-            newEntity
+        if (existing != null && existing.password.isNotBlank()) {
+            return ActionResult.Error("Клиент с номером $normPhone уже зарегистрирован. Выполните вход с паролем.")
         }
 
-        opsDao.insertNotification(
-            NotificationEntity(
-                clientPhone = normPhone,
-                title = "Добро пожаловать в сервис!",
-                message = "Вы успешно зарегистрировались в ${ServiceConfig.SERVICE_NAME}. Здесь вы можете записываться на ТО и ремонт, а также получать уведомления о ходе выполнения работ.",
-                type = "system",
-                createdAt = nowIso
-            )
-        )
+        val nowIso = LocalDateTime.now().toString()
+        lateinit var savedClient: ClientEntity
+        db.withTransaction {
+            savedClient = if (existing != null) {
+                existing.copy(
+                    fullName = cleanName,
+                    password = cleanPass
+                )
+            } else {
+                ClientEntity(
+                    phone = normPhone,
+                    fullName = cleanName,
+                    password = cleanPass,
+                    createdAt = nowIso
+                )
+            }
+            clientDao.upsertClient(savedClient)
 
-        logAudit(
-            role = UserRole.CLIENT,
-            actorName = cleanName,
-            action = "client_register",
-            entityType = "client",
-            entityId = normPhone,
-            details = "Регистрация нового клиента"
-        )
+            opsDao.insertNotification(
+                NotificationEntity(
+                    clientPhone = normPhone,
+                    title = "Добро пожаловать в сервис!",
+                    message = "Вы успешно зарегистрировались в ${ServiceConfig.SERVICE_NAME}. Здесь вы можете записываться на ТО и ремонт, а также получать уведомления о ходе выполнения работ.",
+                    type = "system",
+                    createdAt = nowIso
+                )
+            )
+
+            logAudit(
+                role = UserRole.CLIENT,
+                actorName = cleanName,
+                action = "client_register",
+                entityType = "client",
+                entityId = normPhone,
+                details = "Регистрация нового клиента"
+            )
+        }
 
         return ActionResult.Success(savedClient)
     }

@@ -1,17 +1,35 @@
 package com.example.data.local
 
 import androidx.room.withTransaction
+import com.example.domain.UserRole
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 object SeedData {
     suspend fun seedIfEmpty(db: AppDatabase) {
+        val staffDao = db.staffDao()
         val masterDao = db.masterDao()
         val bookingDao = db.bookingDao()
+        val nowIso = LocalDateTime.now().toString()
+
+        if (staffDao.countStaffUsers() == 0) {
+            staffDao.upsertStaffUser(
+                StaffUserEntity(
+                    username = "owner",
+                    fullName = "Владелец сервиса",
+                    positionTitle = "Владелец",
+                    role = UserRole.OWNER.key,
+                    password = "1111",
+                    masterId = null,
+                    isActive = true,
+                    createdAt = nowIso
+                )
+            )
+        }
+
         if (masterDao.countMasters() > 0 && bookingDao.countBookings() > 0) return
 
         val today = LocalDate.now()
-        val nowIso = LocalDateTime.now().toString()
 
         db.withTransaction {
             if (masterDao.countMasters() == 0) {

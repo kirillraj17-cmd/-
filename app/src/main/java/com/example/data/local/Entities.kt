@@ -204,3 +204,19 @@ data class NotificationEntity(
     val createdAt: String = ""
 )
 
+@Entity(
+    tableName = "staff_users",
+    indices = [Index(value = ["username"], unique = true)]
+)
+data class StaffUserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val username: String,
+    val fullName: String,
+    val positionTitle: String,
+    val role: String, // owner, manager, master
+    val password: String,
+    val masterId: Long? = null,
+    val isActive: Boolean = true,
+    val createdAt: String = ""
+)
+

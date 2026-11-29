@@ -15,9 +15,11 @@ import com.example.data.local.NotificationEntity
 import com.example.data.local.PartEntity
 import com.example.data.local.PaymentEntity
 import com.example.data.local.ServiceBlockEntity
+import com.example.data.local.StaffUserEntity
 import com.example.data.local.WorkCatalogEntity
 import com.example.data.repository.ActionResult
 import com.example.data.repository.ServiceRepository
+import com.example.data.repository.UnifiedAuthResult
 import com.example.domain.Classification
 import com.example.domain.OrderStatus
 import com.example.domain.ServiceConfig
@@ -34,10 +36,35 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+
+enum class AppScreenState {
+    CLIENT_AUTH,
+    CLIENT_PORTAL,
+    ADMIN_DASHBOARD
+}
+
+enum class AppTab(
+    val routeKey: String,
+    val label: String
+) {
+    DASHBOARD("dashboard", "Обзор"),
+    CALENDAR("calendar", "Календарь"),
+    BOOKINGS("bookings", "Записи"),
+    CATALOG("catalog", "Каталог"),
+    OPERATIONS("operations", "Управление"),
+    CLIENTS("clients", "Клиенты")
+}
+
+sealed interface SubScreen {
+    data class BookingDetail(val bookingId: Long) : SubScreen
+    data class OfflineBookingCreate(val initialDateIso: String) : SubScreen
+    data object RevenueDrilldown : SubScreen
+}
 
 data class DayRevenuePoint(
     val dateIso: String,
@@ -110,19 +137,46 @@ data class CatalogFilterState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ServiceViewModel(private val repo: ServiceRepository) : ViewModel() {
 
-    private val _role = MutableStateFlow(UserRole.OWNER)
+    private val _appScreen = MutableStateFlow(AppScreenState.CLIENT_AUTH)
+    val appScreen: StateFlow<AppScreenState> = _appScreen.asStateFlow()
+
+    private val _currentStaffUser = MutableStateFlow<StaffUserEntity?>(null)
+    val currentStaffUser: StateFlow<StaffUserEntity?> = _currentStaffUser.asStateFlow()
+
+    private val _role = MutableStateFlow(UserRole.CLIENT)
     val currentRole: StateFlow<UserRole> = _role.asStateFlow()
 
     private val _selectedMasterId = MutableStateFlow(1L)
     val selectedMasterId: StateFlow<Long> = _selectedMasterId.asStateFlow()
 
-    private val _clientPhoneFilter = MutableStateFlow("+79105550101")
+    private val _clientPhoneFilter = MutableStateFlow("")
     val clientPhoneFilter: StateFlow<String> = _clientPhoneFilter.asStateFlow()
+
+    private val _currentTab = MutableStateFlow(AppTab.DASHBOARD)
+    val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
+
+    private val _bookingsStatusFilter = MutableStateFlow("")
+    val bookingsStatusFilter: StateFlow<String> = _bookingsStatusFilter.asStateFlow()
+
+    private val _activeSubScreen = MutableStateFlow<SubScreen?>(null)
+    val activeSubScreen: StateFlow<SubScreen?> = _activeSubScreen.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    init {
+        viewModelScope.launch {
+            repo.initialize()
+        }
+    }
+
     val importState: StateFlow<CatalogImportState> = repo.importState
+
+    val currentClient: StateFlow<ClientEntity?> = _clientPhoneFilter
+        .flatMapLatest { phone ->
+            if (phone.isBlank()) flowOf(null) else repo.observeClient(phone)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val bookings: StateFlow<List<BookingEntity>> = repo.allBookings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -137,6 +191,9 @@ class ServiceViewModel(private val repo: ServiceRepository) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val masters: StateFlow<List<MasterEntity>> = repo.allMasters
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val staffUsers: StateFlow<List<StaffUserEntity>> = repo.allStaffUsers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val blocks: StateFlow<List<ServiceBlockEntity>> = repo.allBlocks
@@ -163,12 +220,142 @@ class ServiceViewModel(private val repo: ServiceRepository) : ViewModel() {
         }
     }
 
+    fun roleTabs(role: UserRole): List<AppTab> = when (role) {
+        UserRole.OWNER -> listOf(
+            AppTab.DASHBOARD,
+            AppTab.CALENDAR,
+            AppTab.BOOKINGS,
+            AppTab.CATALOG,
+            AppTab.OPERATIONS
+        )
+        UserRole.MANAGER -> listOf(
+            AppTab.CALENDAR,
+            AppTab.BOOKINGS,
+            AppTab.CLIENTS
+        )
+        UserRole.MASTER -> listOf(
+            AppTab.BOOKINGS,
+            AppTab.CATALOG
+        )
+        UserRole.CLIENT -> emptyList()
+    }
+
+    suspend fun loginUnified(identifier: String, password: String): UnifiedAuthResult {
+        val result = repo.loginUnified(identifier, password)
+        when (result) {
+            is UnifiedAuthResult.ClientSuccess -> onClientAuthenticated(result.client)
+            is UnifiedAuthResult.StaffSuccess -> onStaffAuthenticated(result.staff)
+            is UnifiedAuthResult.Error -> Unit
+        }
+        return result
+    }
+
     suspend fun loginClient(phone: String, password: String): ActionResult<ClientEntity> {
-        return repo.loginClient(phone, password)
+        val result = repo.loginClient(phone, password)
+        if (result is ActionResult.Success) {
+            onClientAuthenticated(result.data)
+        }
+        return result
     }
 
     suspend fun registerClient(phone: String, fullName: String, password: String): ActionResult<ClientEntity> {
-        return repo.registerClient(phone, fullName, password)
+        val result = repo.registerClient(phone, fullName, password)
+        if (result is ActionResult.Success) {
+            onClientAuthenticated(result.data)
+        }
+        return result
+    }
+
+    suspend fun loginStaff(username: String, password: String): ActionResult<StaffUserEntity> {
+        val result = repo.loginStaff(username, password)
+        if (result is ActionResult.Success) {
+            onStaffAuthenticated(result.data)
+        }
+        return result
+    }
+
+    private fun onClientAuthenticated(client: ClientEntity) {
+        _currentStaffUser.value = null
+        _role.value = UserRole.CLIENT
+        _clientPhoneFilter.value = client.phone
+        _bookingsStatusFilter.value = ""
+        _activeSubScreen.value = null
+        _appScreen.value = AppScreenState.CLIENT_PORTAL
+    }
+
+    private fun onStaffAuthenticated(staff: StaffUserEntity) {
+        val role = UserRole.entries.firstOrNull { it.key == staff.role && it != UserRole.CLIENT }
+            ?: UserRole.MASTER
+        _currentStaffUser.value = staff
+        _role.value = role
+        _clientPhoneFilter.value = ""
+        if (role == UserRole.MASTER && staff.masterId != null) {
+            _selectedMasterId.value = staff.masterId
+        }
+        _currentTab.value = roleTabs(role).firstOrNull() ?: AppTab.BOOKINGS
+        _bookingsStatusFilter.value = ""
+        _activeSubScreen.value = null
+        _appScreen.value = AppScreenState.ADMIN_DASHBOARD
+    }
+
+    fun logout() {
+        _currentStaffUser.value = null
+        _clientPhoneFilter.value = ""
+        _role.value = UserRole.CLIENT
+        _bookingsStatusFilter.value = ""
+        _activeSubScreen.value = null
+        _appScreen.value = AppScreenState.CLIENT_AUTH
+    }
+
+    fun selectTab(tab: AppTab) {
+        _bookingsStatusFilter.value = ""
+        _currentTab.value = tab
+    }
+
+    fun openBookingsFiltered(status: String) {
+        _bookingsStatusFilter.value = status
+        _currentTab.value = AppTab.BOOKINGS
+    }
+
+    fun openSubScreen(sub: SubScreen) {
+        _activeSubScreen.value = sub
+    }
+
+    fun closeSubScreen() {
+        _activeSubScreen.value = null
+    }
+
+    suspend fun saveStaffUser(user: StaffUserEntity): ActionResult<StaffUserEntity> {
+        val actorName = _currentStaffUser.value?.fullName ?: _role.value.labelRu
+        val res = repo.saveStaffUser(user, _role.value, actorName)
+        if (res is ActionResult.Success) {
+            val saved = res.data
+            if (_currentStaffUser.value?.id == saved.id) {
+                _currentStaffUser.value = saved
+                val newRole = UserRole.entries.firstOrNull { it.key == saved.role && it != UserRole.CLIENT }
+                    ?: _role.value
+                _role.value = newRole
+                if (newRole == UserRole.MASTER && saved.masterId != null) {
+                    _selectedMasterId.value = saved.masterId
+                }
+            }
+            _messages.tryEmit("Сотрудник ${saved.fullName} сохранён")
+        }
+        return res
+    }
+
+    fun deleteStaffUser(staffId: Long) {
+        viewModelScope.launch {
+            if (_currentStaffUser.value?.id == staffId) {
+                _messages.tryEmit("Нельзя удалить текущую активную учётную запись")
+                return@launch
+            }
+            val actorName = _currentStaffUser.value?.fullName ?: _role.value.labelRu
+            when (val res = repo.deleteStaffUser(staffId, _role.value, actorName)) {
+                is ActionResult.Success -> _messages.tryEmit("Сотрудник удалён")
+                is ActionResult.Error -> _messages.tryEmit(res.message)
+            }
+        }
     }
 
     val partsCount: StateFlow<Int> = repo.partsCount

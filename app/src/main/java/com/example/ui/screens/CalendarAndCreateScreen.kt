@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +79,7 @@ fun CalendarScreen(
     modifier: Modifier = Modifier
 ) {
     val days = remember { ScheduleUtils.availableDates(14) }
-    var showBlockDialog by remember { mutableStateOf(false) }
+    var showBlockDialog by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -199,10 +200,10 @@ fun CalendarScreen(
     }
 
     if (showBlockDialog) {
-        var blockDate by remember { mutableStateOf(LocalDate.now().toString()) }
-        var blockTime by remember { mutableStateOf("09:00") }
-        var durationStr by remember { mutableStateOf("180") }
-        var reason by remember { mutableStateOf("Техническое обслуживание поста") }
+        var blockDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+        var blockTime by rememberSaveable { mutableStateOf("09:00") }
+        var durationStr by rememberSaveable { mutableStateOf("180") }
+        var reason by rememberSaveable { mutableStateOf("Техническое обслуживание поста") }
 
         AlertDialog(
             onDismissRequest = { showBlockDialog = false },
@@ -277,22 +278,22 @@ fun OfflineBookingCreateScreen(
     onBack: () -> Unit
 ) {
     val dates = remember { ScheduleUtils.availableDates(14) }
-    var fullName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("+7") }
-    var vehicleType by remember { mutableStateOf(ServiceConfig.VEHICLES.first()) }
-    var vehicleModel by remember { mutableStateOf("") }
-    var vehicleYear by remember { mutableStateOf("") }
-    var serviceType by remember { mutableStateOf(ServiceConfig.SERVICES.first()) }
-    var selectedDateIso by remember { mutableStateOf(initialDateIso.ifBlank { dates.first().toString() }) }
-    var selectedMasterId by remember { mutableStateOf<Long?>(null) }
-    var comment by remember { mutableStateOf("") }
+    var fullName by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("+7") }
+    var vehicleType by rememberSaveable { mutableStateOf(ServiceConfig.VEHICLES.first()) }
+    var vehicleModel by rememberSaveable { mutableStateOf("") }
+    var vehicleYear by rememberSaveable { mutableStateOf("") }
+    var serviceType by rememberSaveable { mutableStateOf(ServiceConfig.SERVICES.first()) }
+    var selectedDateIso by rememberSaveable { mutableStateOf(initialDateIso.ifBlank { dates.first().toString() }) }
+    var selectedMasterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var comment by rememberSaveable { mutableStateOf("") }
 
     val availableTimes = remember(selectedDateIso, serviceType, bookings, blocks) {
         val d = runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { LocalDate.now() }
         ScheduleUtils.availableTimes(d, serviceType, bookings, blocks, allowPastForToday = true)
             .map { it.format(DateTimeFormatter.ofPattern("HH:mm")) }
     }
-    var selectedTime by remember(availableTimes) { mutableStateOf(availableTimes.firstOrNull() ?: "") }
+    var selectedTime by rememberSaveable(availableTimes) { mutableStateOf(availableTimes.firstOrNull() ?: "") }
 
     Scaffold(
         topBar = {

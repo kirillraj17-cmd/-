@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -49,8 +46,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +64,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.repository.ActionResult
-import com.example.domain.ServiceConfig
+import com.example.data.repository.UnifiedAuthResult
 import com.example.domain.Validators
-import com.example.ui.theme.InkMuted
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.RoseAccent
 import com.example.ui.viewmodel.ServiceViewModel
 import kotlinx.coroutines.launch
 
@@ -79,17 +73,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClientAuthScreen(
     viewModel: ServiceViewModel,
-    onClientLogin: (phone: String, fullName: String) -> Unit,
-    onOpenAdminLogin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isRegisterMode by remember { mutableStateOf(false) }
-    var phone by remember { mutableStateOf("+7") }
-    var password by remember { mutableStateOf("") }
-    var fullName by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isRegisterMode by rememberSaveable { mutableStateOf(false) }
+    var loginIdentifier by rememberSaveable { mutableStateOf("") }
+    var regPhone by rememberSaveable { mutableStateOf("+7") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var fullName by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var isLoading by rememberSaveable { mutableStateOf(false) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     val glassFillBrush = Brush.verticalGradient(
@@ -104,10 +97,9 @@ fun ClientAuthScreen(
             Color.White.copy(alpha = 0.16f)
         )
     )
-    val cardBackground = Color(0xF2000000) // Black login window background
+    val cardBackground = Color(0xF2000000)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // High-quality background photo of CFMOTO ATV in forest
         Image(
             painter = painterResource(id = R.drawable.bg_client_auth),
             contentDescription = "Фон сервиса мототехники",
@@ -115,7 +107,6 @@ fun ClientAuthScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gradient dark scrim overlay for readability while keeping the ATV visible
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -164,25 +155,6 @@ fun ClientAuthScreen(
                                 color = Color(0xFFFFD8A8)
                             )
                         }
-                    },
-                    actions = {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            IconButton(
-                                onClick = onOpenAdminLogin,
-                                modifier = Modifier.testTag("admin_settings_gear_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Вход для сотрудников сервиса",
-                                    tint = Color.White
-                                )
-                            }
-                        }
                     }
                 )
             }
@@ -196,7 +168,6 @@ fun ClientAuthScreen(
                 verticalArrangement = Arrangement.Center,
                 contentPadding = PaddingValues(vertical = 12.dp)
             ) {
-                // Top Hero with Orange Logo & ORANGE title
                 item {
                     Box(contentAlignment = Alignment.Center) {
                         Image(
@@ -233,7 +204,7 @@ fun ClientAuthScreen(
                         text = if (isRegisterMode) {
                             "Регистрация: укажите телефон и придумайте пароль"
                         } else {
-                            "Личный кабинет: вход по телефону и паролю"
+                            "Вход в личный кабинет сервиса"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFE2E8F0)
@@ -241,7 +212,6 @@ fun ClientAuthScreen(
                     Spacer(Modifier.height(18.dp))
                 }
 
-                // Black Card: "фон окошка логирования чёрный"
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -273,7 +243,7 @@ fun ClientAuthScreen(
                                     border = BorderStroke(1.dp, Color(0xFFF97316).copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = if (isRegisterMode) "Новый клиент" else "Клиент",
+                                        text = if (isRegisterMode) "Новый клиент" else "Вход",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFFFD8A8),
@@ -316,26 +286,46 @@ fun ClientAuthScreen(
                                         .testTag("client_auth_name_input"),
                                     singleLine = true
                                 )
-                            }
 
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = {
-                                    phone = it
-                                    errorMessage = null
-                                },
-                                label = { Text("Номер телефона (+7...) *") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Phone, contentDescription = null)
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                colors = fieldColors,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("client_auth_phone_input"),
-                                singleLine = true
-                            )
+                                OutlinedTextField(
+                                    value = regPhone,
+                                    onValueChange = {
+                                        regPhone = it
+                                        errorMessage = null
+                                    },
+                                    label = { Text("Номер телефона (+7...) *") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Phone, contentDescription = null)
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    colors = fieldColors,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("client_auth_phone_input"),
+                                    singleLine = true
+                                )
+                            } else {
+                                OutlinedTextField(
+                                    value = loginIdentifier,
+                                    onValueChange = {
+                                        loginIdentifier = it
+                                        errorMessage = null
+                                    },
+                                    label = { Text("Телефон или логин *") },
+                                    placeholder = { Text("+7... или логин", color = Color(0xFF64748B)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Person, contentDescription = null)
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                    colors = fieldColors,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("client_auth_phone_input"),
+                                    singleLine = true
+                                )
+                            }
 
                             OutlinedTextField(
                                 value = password,
@@ -384,48 +374,52 @@ fun ClientAuthScreen(
                                 }
                             }
 
-                            // Frosted glass button ("полупрозрачная как стекло")
                             Button(
                                 onClick = {
                                     errorMessage = null
-                                    val normPhone = Validators.normalizePhone(phone)
-                                    if (normPhone.length < 10) {
-                                        errorMessage = "Укажите корректный номер телефона (не менее 10 цифр)"
-                                        return@Button
-                                    }
-                                    if (password.trim().isEmpty()) {
-                                        errorMessage = "Введите пароль"
-                                        return@Button
-                                    }
-                                    if (isRegisterMode && fullName.trim().length < 2) {
-                                        errorMessage = "Укажите ваше имя или ФИО"
-                                        return@Button
-                                    }
-                                    if (isRegisterMode && password.trim().length < 4) {
-                                        errorMessage = "Пароль должен содержать минимум 4 символа"
-                                        return@Button
-                                    }
-
-                                    isLoading = true
-                                    scope.launch {
-                                        if (isRegisterMode) {
+                                    if (isRegisterMode) {
+                                        val normPhone = Validators.normalizePhone(regPhone)
+                                        if (fullName.trim().length < 2) {
+                                            errorMessage = "Укажите ваше имя или ФИО"
+                                            return@Button
+                                        }
+                                        if (normPhone.length < 10) {
+                                            errorMessage = "Укажите корректный номер телефона (не менее 10 цифр)"
+                                            return@Button
+                                        }
+                                        if (password.trim().length < 4) {
+                                            errorMessage = "Пароль должен содержать минимум 4 символа"
+                                            return@Button
+                                        }
+                                        isLoading = true
+                                        scope.launch {
                                             when (val res = viewModel.registerClient(normPhone, fullName.trim(), password.trim())) {
                                                 is ActionResult.Success -> {
                                                     isLoading = false
-                                                    onClientLogin(res.data.phone, res.data.fullName)
                                                 }
                                                 is ActionResult.Error -> {
                                                     isLoading = false
                                                     errorMessage = res.message
                                                 }
                                             }
-                                        } else {
-                                            when (val res = viewModel.loginClient(normPhone, password.trim())) {
-                                                is ActionResult.Success -> {
+                                        }
+                                    } else {
+                                        if (loginIdentifier.trim().isEmpty()) {
+                                            errorMessage = "Введите номер телефона или логин"
+                                            return@Button
+                                        }
+                                        if (password.trim().isEmpty()) {
+                                            errorMessage = "Введите пароль"
+                                            return@Button
+                                        }
+                                        isLoading = true
+                                        scope.launch {
+                                            when (val res = viewModel.loginUnified(loginIdentifier.trim(), password.trim())) {
+                                                is UnifiedAuthResult.ClientSuccess,
+                                                is UnifiedAuthResult.StaffSuccess -> {
                                                     isLoading = false
-                                                    onClientLogin(res.data.phone, res.data.fullName)
                                                 }
-                                                is ActionResult.Error -> {
+                                                is UnifiedAuthResult.Error -> {
                                                     isLoading = false
                                                     errorMessage = res.message
                                                 }
@@ -471,7 +465,6 @@ fun ClientAuthScreen(
                                 }
                             }
 
-                            // Clickable text under the button: "Ещё не были у нас? Зарегистрируйтесь"
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = Alignment.Center
@@ -507,53 +500,6 @@ fun ClientAuthScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-
-                // Convenient 1-tap demo test card
-                item {
-                    Spacer(Modifier.height(16.dp))
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                phone = "+79105550101"
-                                password = "1234"
-                                isRegisterMode = false
-                                errorMessage = null
-                            },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(0xCC0F172A)
-                        ),
-                        border = BorderStroke(1.dp, Color(0xFFF97316).copy(alpha = 0.5f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_orange_fruit),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Быстрый демо-вход ORANGE СЕРВИС",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFFD8A8)
-                                )
-                                Text(
-                                    text = "Нажмите здесь: телефон +79105550101, пароль 1234",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFCBD5E1)
-                                )
                             }
                         }
                     }

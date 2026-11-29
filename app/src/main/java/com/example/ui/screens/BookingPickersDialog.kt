@@ -26,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,10 +50,10 @@ fun WorkCatalogPickerDialog(
     onAddCustomWork: (name: String, normHours: Double, price: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var customMode by remember { mutableStateOf(false) }
-    var customName by remember { mutableStateOf("") }
-    var customHours by remember { mutableStateOf("1.0") }
-    var customPrice by remember { mutableStateOf(defaultRate.toString()) }
+    var customMode by rememberSaveable { mutableStateOf(false) }
+    var customName by rememberSaveable { mutableStateOf("") }
+    var customHours by rememberSaveable { mutableStateOf("1.0") }
+    var customPrice by rememberSaveable { mutableStateOf(defaultRate.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -163,11 +163,11 @@ fun PartCatalogPickerDialog(
     onAddCustomPart: (article: String, name: String, qty: Int, price: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var customMode by remember { mutableStateOf(false) }
-    var customArticle by remember { mutableStateOf("") }
-    var customName by remember { mutableStateOf("") }
-    var customQty by remember { mutableStateOf("1") }
-    var customPrice by remember { mutableStateOf("0") }
+    var customMode by rememberSaveable { mutableStateOf(false) }
+    var customArticle by rememberSaveable { mutableStateOf("") }
+    var customName by rememberSaveable { mutableStateOf("") }
+    var customQty by rememberSaveable { mutableStateOf("1") }
+    var customPrice by rememberSaveable { mutableStateOf("0") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -275,10 +275,10 @@ fun AddPaymentDialog(
     onSubmit: (amount: Int, direction: String, method: String, comment: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var amountStr by remember { mutableStateOf(if (suggestedAmount > 0) suggestedAmount.toString() else "") }
-    var direction by remember { mutableStateOf("in") }
-    var method by remember { mutableStateOf("cash") }
-    var comment by remember { mutableStateOf("") }
+    var amountStr by rememberSaveable { mutableStateOf(if (suggestedAmount > 0) suggestedAmount.toString() else "") }
+    var direction by rememberSaveable { mutableStateOf("in") }
+    var method by rememberSaveable { mutableStateOf("cash") }
+    var comment by rememberSaveable { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,

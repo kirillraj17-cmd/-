@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,7 @@ fun CatalogScreen(
     canEdit: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Parts, 1 = Works
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Parts, 1 = Works
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val partsCount by viewModel.partsCount.collectAsStateWithLifecycle()
     val worksCount by viewModel.worksCount.collectAsStateWithLifecycle()
@@ -84,10 +85,17 @@ fun CatalogScreen(
     val parts by viewModel.filteredParts.collectAsStateWithLifecycle()
     val works by viewModel.filteredWorks.collectAsStateWithLifecycle()
 
-    var editingPart by remember { mutableStateOf<PartEntity?>(null) }
-    var creatingPart by remember { mutableStateOf(false) }
-    var editingWork by remember { mutableStateOf<WorkCatalogEntity?>(null) }
-    var creatingWork by remember { mutableStateOf(false) }
+    var editingPartArticle by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingPart by rememberSaveable { mutableStateOf(false) }
+    var editingWorkCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingWork by rememberSaveable { mutableStateOf(false) }
+
+    val editingPart = remember(parts, editingPartArticle) {
+        editingPartArticle?.let { art -> parts.firstOrNull { it.article == art } }
+    }
+    val editingWork = remember(works, editingWorkCode) {
+        editingWorkCode?.let { code -> works.firstOrNull { it.code == code } }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -228,7 +236,7 @@ fun CatalogScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = canEdit) { editingPart = p },
+                                    .clickable(enabled = canEdit) { editingPartArticle = p.article },
                                 shape = MaterialTheme.shapes.medium,
                                 colors = CardDefaults.cardColors(containerColor = SlateSurface),
                                 border = BorderStroke(1.dp, SlateBorder)
@@ -280,7 +288,7 @@ fun CatalogScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = canEdit) { editingWork = w },
+                                    .clickable(enabled = canEdit) { editingWorkCode = w.code },
                                 shape = MaterialTheme.shapes.medium,
                                 colors = CardDefaults.cardColors(containerColor = SlateSurface),
                                 border = BorderStroke(1.dp, SlateBorder)
@@ -306,15 +314,15 @@ fun CatalogScreen(
 
     if (creatingPart || editingPart != null) {
         val target = editingPart
-        var article by remember(target) { mutableStateOf(target?.article ?: "") }
-        var name by remember(target) { mutableStateOf(target?.name ?: "") }
-        var price by remember(target) { mutableStateOf((target?.price ?: 0).toString()) }
-        var stock by remember(target) { mutableStateOf((target?.stock ?: 0).toString()) }
-        var model by remember(target) { mutableStateOf(target?.category ?: "") }
-        var group by remember(target) { mutableStateOf(target?.partCategory ?: "") }
+        var article by rememberSaveable(target?.article) { mutableStateOf(target?.article ?: "") }
+        var name by rememberSaveable(target?.article) { mutableStateOf(target?.name ?: "") }
+        var price by rememberSaveable(target?.article) { mutableStateOf((target?.price ?: 0).toString()) }
+        var stock by rememberSaveable(target?.article) { mutableStateOf((target?.stock ?: 0).toString()) }
+        var model by rememberSaveable(target?.article) { mutableStateOf(target?.category ?: "") }
+        var group by rememberSaveable(target?.article) { mutableStateOf(target?.partCategory ?: "") }
 
         AlertDialog(
-            onDismissRequest = { creatingPart = false; editingPart = null },
+            onDismissRequest = { creatingPart = false; editingPartArticle = null },
             title = { Text(if (target == null) "Новая запчасть" else "Редактировать запчасть") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -363,7 +371,7 @@ fun CatalogScreen(
                                 partCategory = group.trim()
                             )
                         )
-                        creatingPart = false; editingPart = null
+                        creatingPart = false; editingPartArticle = null
                     }
                 }) { Text("Сохранить") }
             },
@@ -372,10 +380,10 @@ fun CatalogScreen(
                     if (target != null) {
                         IconButton(onClick = {
                             viewModel.deletePart(target.article)
-                            editingPart = null
+                            editingPartArticle = null
                         }) { Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = RoseAccent) }
                     }
-                    TextButton(onClick = { creatingPart = false; editingPart = null }) { Text("Отмена") }
+                    TextButton(onClick = { creatingPart = false; editingPartArticle = null }) { Text("Отмена") }
                 }
             }
         )
@@ -383,13 +391,13 @@ fun CatalogScreen(
 
     if (creatingWork || editingWork != null) {
         val target = editingWork
-        var name by remember(target) { mutableStateOf(target?.name ?: "") }
-        var model by remember(target) { mutableStateOf(target?.model ?: "Общая") }
-        var normHours by remember(target) { mutableStateOf((target?.normHours ?: 1.0).toString()) }
-        var price by remember(target) { mutableStateOf((target?.price ?: 3000).toString()) }
+        var name by rememberSaveable(target?.code) { mutableStateOf(target?.name ?: "") }
+        var model by rememberSaveable(target?.code) { mutableStateOf(target?.model ?: "Общая") }
+        var normHours by rememberSaveable(target?.code) { mutableStateOf((target?.normHours ?: 1.0).toString()) }
+        var price by rememberSaveable(target?.code) { mutableStateOf((target?.price ?: 3000).toString()) }
 
         AlertDialog(
-            onDismissRequest = { creatingWork = false; editingWork = null },
+            onDismissRequest = { creatingWork = false; editingWorkCode = null },
             title = { Text(if (target == null) "Новая работа" else "Редактировать работу") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -428,7 +436,7 @@ fun CatalogScreen(
                                 category = target?.category ?: "Общая"
                             )
                         )
-                        creatingWork = false; editingWork = null
+                        creatingWork = false; editingWorkCode = null
                     }
                 }) { Text("Сохранить") }
             },
@@ -437,10 +445,10 @@ fun CatalogScreen(
                     if (target != null) {
                         IconButton(onClick = {
                             viewModel.deleteWorkCatalog(target.code)
-                            editingWork = null
+                            editingWorkCode = null
                         }) { Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = RoseAccent) }
                     }
-                    TextButton(onClick = { creatingWork = false; editingWork = null }) { Text("Отмена") }
+                    TextButton(onClick = { creatingWork = false; editingWorkCode = null }) { Text("Отмена") }
                 }
             }
         )

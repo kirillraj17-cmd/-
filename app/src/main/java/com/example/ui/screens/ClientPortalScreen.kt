@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.BookingEntity
+import com.example.data.local.ClientEntity
 import com.example.data.local.NotificationEntity
 import com.example.data.local.ServiceBlockEntity
 import com.example.domain.OrderStatus
@@ -129,11 +131,11 @@ private fun formatNotificationTime(isoStr: String): String {
 @Composable
 fun ClientPortalScreen(
     clientPhone: String,
+    currentClient: ClientEntity?,
     bookings: List<BookingEntity>,
     blocks: List<ServiceBlockEntity>,
     notifications: List<NotificationEntity> = emptyList(),
     onMarkNotificationRead: (Long) -> Unit = {},
-    onChangeClientPhone: (String) -> Unit,
     onBookOnline: (
         fullName: String,
         phone: String,
@@ -149,29 +151,39 @@ fun ClientPortalScreen(
     onSubmitFeedback: (BookingEntity, Int, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var tab by remember { mutableIntStateOf(0) } // 0 = Запись, 1 = Кабинет, 2 = Уведомления, 3 = Контакты
-    var notificationFilter by remember { mutableStateOf("Все") } // Все, Новые, Статусы, Оплаты
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 = Запись, 1 = Кабинет, 2 = Уведомления, 3 = Контакты
+    var notificationFilter by rememberSaveable { mutableStateOf("Все") } // Все, Новые, Статусы, Оплаты
 
-    var vehicleType by remember { mutableStateOf(ServiceConfig.VEHICLES.first()) }
-    var vehicleModel by remember { mutableStateOf("") }
-    var serviceType by remember { mutableStateOf(ServiceConfig.SERVICES.first()) }
+    var vehicleType by rememberSaveable(currentClient?.phone) {
+        mutableStateOf(currentClient?.vehicleType?.ifBlank { null } ?: ServiceConfig.VEHICLES.first())
+    }
+    var vehicleModel by rememberSaveable(currentClient?.phone) {
+        mutableStateOf(currentClient?.preferredVehicle ?: "")
+    }
+    var serviceType by rememberSaveable { mutableStateOf(ServiceConfig.SERVICES.first()) }
     val dates = remember { ScheduleUtils.availableDates(14) }
-    var selectedDateIso by remember { mutableStateOf(dates.first().toString()) }
+    var selectedDateIso by rememberSaveable { mutableStateOf(dates.first().toString()) }
     val availableTimes = remember(selectedDateIso, serviceType, bookings, blocks) {
         val d = runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { LocalDate.now() }
         ScheduleUtils.availableTimes(d, serviceType, bookings, blocks, allowPastForToday = true)
             .map { it.format(DateTimeFormatter.ofPattern("HH:mm")) }
     }
-    var selectedTime by remember(availableTimes) { mutableStateOf(availableTimes.firstOrNull() ?: "") }
-    var fullName by remember { mutableStateOf("") }
-    var phoneInput by remember(clientPhone) { mutableStateOf(clientPhone) }
-    var comment by remember { mutableStateOf("") }
+    var selectedTime by rememberSaveable(availableTimes) { mutableStateOf(availableTimes.firstOrNull() ?: "") }
+    var fullName by rememberSaveable(currentClient?.fullName) { mutableStateOf(currentClient?.fullName ?: "") }
+    var comment by rememberSaveable { mutableStateOf("") }
 
-    var rescheduleTarget by remember { mutableStateOf<BookingEntity?>(null) }
-    var feedbackTarget by remember { mutableStateOf<BookingEntity?>(null) }
+    var rescheduleTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var feedbackTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    val normPhone = remember(phoneInput, clientPhone) {
-        Validators.normalizePhone(phoneInput).ifBlank { clientPhone }
+    val rescheduleTarget = remember(bookings, rescheduleTargetId) {
+        rescheduleTargetId?.let { id -> bookings.firstOrNull { it.id == id } }
+    }
+    val feedbackTarget = remember(bookings, feedbackTargetId) {
+        feedbackTargetId?.let { id -> bookings.firstOrNull { it.id == id } }
+    }
+
+    val normPhone = remember(clientPhone) {
+        Validators.normalizePhone(clientPhone).ifBlank { clientPhone }
     }
     val myBookings = remember(bookings, normPhone) {
         bookings.filter { it.phone == normPhone }
@@ -369,14 +381,10 @@ fun ClientPortalScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             OutlinedTextField(
-                                value = phoneInput,
-                                onValueChange = {
-                                    phoneInput = it
-                                    val norm = Validators.normalizePhone(it)
-                                    if (norm.isNotEmpty()) onChangeClientPhone(norm)
-                                },
-                                label = { Text("Номер телефона (+7...) *") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                value = normPhone,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Номер телефона") },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("client_book_phone"),
@@ -392,11 +400,9 @@ fun ClientPortalScreen(
                             Spacer(Modifier.height(14.dp))
                             Button(
                                 onClick = {
-                                    val norm = Validators.normalizePhone(phoneInput)
-                                    if (norm.isNotEmpty()) onChangeClientPhone(norm)
                                     onBookOnline(
                                         fullName,
-                                        phoneInput,
+                                        normPhone,
                                         vehicleType,
                                         vehicleModel,
                                         serviceType,
@@ -511,24 +517,32 @@ fun ClientPortalScreen(
                             colors = CardDefaults.cardColors(containerColor = SlateSurface),
                             border = BorderStroke(1.dp, SlateBorder)
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     text = "Профиль клиента",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = InkPrimary
                                 )
-                                OutlinedTextField(
-                                    value = phoneInput,
-                                    onValueChange = {
-                                        phoneInput = it
-                                        val n = Validators.normalizePhone(it)
-                                        if (n.isNotEmpty()) onChangeClientPhone(n)
-                                    },
-                                    label = { Text("Телефон клиента") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
+                                Text(
+                                    text = currentClient?.fullName?.ifBlank { "Клиент" } ?: "Клиент",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkPrimary
                                 )
+                                Text(
+                                    text = "Телефон: $normPhone",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkMuted
+                                )
+                                val techLine = "${currentClient?.vehicleType.orEmpty()} ${currentClient?.preferredVehicle.orEmpty()}".trim()
+                                if (techLine.isNotEmpty()) {
+                                    Text(
+                                        text = "Техника: $techLine",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -666,7 +680,7 @@ fun ClientPortalScreen(
                                 ) {
                                     if (b.status in setOf("confirmed", "approved")) {
                                         OutlinedButton(
-                                            onClick = { rescheduleTarget = b },
+                                            onClick = { rescheduleTargetId = b.id },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Перенести")
@@ -680,7 +694,7 @@ fun ClientPortalScreen(
                                     }
                                     if (b.status == "completed") {
                                         Button(
-                                            onClick = { feedbackTarget = b },
+                                            onClick = { feedbackTargetId = b.id },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text("Оставить отзыв о сервисе")
@@ -970,16 +984,16 @@ fun ClientPortalScreen(
     }
 
     rescheduleTarget?.let { target ->
-        var newDate by remember { mutableStateOf(dates.first().toString()) }
+        var newDate by rememberSaveable(target.id) { mutableStateOf(dates.first().toString()) }
         val slots = remember(newDate, bookings, blocks) {
             val d = runCatching { LocalDate.parse(newDate) }.getOrElse { LocalDate.now() }
             ScheduleUtils.availableTimes(d, target.serviceType, bookings, blocks, excludeBookingId = target.id, allowPastForToday = true)
                 .map { it.format(DateTimeFormatter.ofPattern("HH:mm")) }
         }
-        var newTime by remember(slots) { mutableStateOf(slots.firstOrNull() ?: "") }
+        var newTime by rememberSaveable(slots) { mutableStateOf(slots.firstOrNull() ?: "") }
 
         AlertDialog(
-            onDismissRequest = { rescheduleTarget = null },
+            onDismissRequest = { rescheduleTargetId = null },
             title = { Text("Перенос записи #${target.id}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1001,22 +1015,22 @@ fun ClientPortalScreen(
                     enabled = newTime.isNotBlank(),
                     onClick = {
                         onReschedule(target.id, newDate, newTime)
-                        rescheduleTarget = null
+                        rescheduleTargetId = null
                     }
                 ) { Text("Перенести") }
             },
             dismissButton = {
-                TextButton(onClick = { rescheduleTarget = null }) { Text("Отмена") }
+                TextButton(onClick = { rescheduleTargetId = null }) { Text("Отмена") }
             }
         )
     }
 
     feedbackTarget?.let { target ->
-        var rating by remember { mutableIntStateOf(5) }
-        var fbComment by remember { mutableStateOf("") }
+        var rating by rememberSaveable(target.id) { mutableIntStateOf(5) }
+        var fbComment by rememberSaveable(target.id) { mutableStateOf("") }
 
         AlertDialog(
-            onDismissRequest = { feedbackTarget = null },
+            onDismissRequest = { feedbackTargetId = null },
             title = { Text("Оценка визита") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1042,11 +1056,11 @@ fun ClientPortalScreen(
             confirmButton = {
                 Button(onClick = {
                     onSubmitFeedback(target, rating, fbComment)
-                    feedbackTarget = null
+                    feedbackTargetId = null
                 }) { Text("Отправить") }
             },
             dismissButton = {
-                TextButton(onClick = { feedbackTarget = null }) { Text("Отмена") }
+                TextButton(onClick = { feedbackTargetId = null }) { Text("Отмена") }
             }
         )
     }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ fun RevenueDrilldownScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var periodTab by remember { mutableIntStateOf(1) } // 0 = Сегодня, 1 = Месяц, 2 = Год
+    var periodTab by rememberSaveable { mutableIntStateOf(1) } // 0 = Сегодня, 1 = Месяц, 2 = Год
     val todayIso = remember { LocalDate.now().toString() }
     val monthPrefix = todayIso.substring(0, 7)
     val yearPrefix = todayIso.substring(0, 4)

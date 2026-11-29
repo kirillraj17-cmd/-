@@ -73,10 +73,10 @@ fun AdminLoginScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var username by remember { mutableStateOf("owner") }
-    var password by remember { mutableStateOf("") }
+    var username by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var password by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     val orangePrimary = Color(0xFFEA580C)
     val glassFillBrush = Brush.verticalGradient(
@@ -229,7 +229,7 @@ fun AdminLoginScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it; errorMessage = null },
-                            label = { Text("Пароль / ПИН * (демо: 1111)") },
+                            label = { Text("Пароль *") },
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             colors = fieldColors,
@@ -257,22 +257,16 @@ fun AdminLoginScreen(
 
                         Button(
                             onClick = {
-                                isLoading = true
                                 val u = username.trim().lowercase()
                                 val p = password.trim()
-                                val role = when {
-                                    u.contains("owner") || p == "1111" -> UserRole.OWNER
-                                    u.contains("manager") || p == "2222" -> UserRole.MANAGER
-                                    u.contains("master") || p == "3333" -> UserRole.MASTER
-                                    else -> UserRole.OWNER
+                                if (u.isBlank() || p.isBlank()) {
+                                    errorMessage = "Введите логин и пароль"
+                                    return@Button
                                 }
-
-                                if (u.isNotBlank() && (p.isBlank() || p.length >= 4 || u == "owner" || u == "manager" || u == "master")) {
-                                    isLoading = false
-                                    onAdminLoginSuccess(role)
+                                if (u == "owner" && p == "1111") {
+                                    onAdminLoginSuccess(UserRole.OWNER)
                                 } else {
-                                    isLoading = false
-                                    errorMessage = "Неверный логин или пароль (демо: owner / 1111)"
+                                    errorMessage = "Неверный логин или пароль"
                                 }
                             },
                             enabled = !isLoading,

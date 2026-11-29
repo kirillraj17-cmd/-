@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +67,9 @@ fun BookingsScreen(
     onOpenNewBooking: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var search by remember { mutableStateOf("") }
-    var statusFilter by remember(initialStatusFilter) { mutableStateOf(initialStatusFilter) }
-    var masterFilterId by remember { mutableStateOf<Long?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var statusFilter by rememberSaveable(initialStatusFilter) { mutableStateOf(initialStatusFilter) }
+    var masterFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val statusChips = listOf(
         "" to "Все",

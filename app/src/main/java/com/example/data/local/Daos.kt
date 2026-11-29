@@ -12,6 +12,9 @@ interface BookingDao {
     @Query("SELECT * FROM bookings ORDER BY bookingDate DESC, bookingTime DESC, id DESC")
     fun observeAllBookings(): Flow<List<BookingEntity>>
 
+    @Query("SELECT * FROM bookings WHERE phone = :phone ORDER BY bookingDate DESC, bookingTime DESC, id DESC")
+    fun observeBookingsByPhone(phone: String): Flow<List<BookingEntity>>
+
     @Query("SELECT * FROM bookings WHERE id = :id")
     fun observeBookingById(id: Long): Flow<BookingEntity?>
 
@@ -77,6 +80,12 @@ interface ClientDao {
     @Query("SELECT * FROM clients ORDER BY fullName ASC")
     fun observeAllClients(): Flow<List<ClientEntity>>
 
+    @Query("SELECT * FROM clients WHERE fullName LIKE '%' || :query || '%' OR phone LIKE '%' || :query || '%' OR preferredVehicle LIKE '%' || :query || '%' ORDER BY fullName ASC")
+    fun searchClients(query: String): Flow<List<ClientEntity>>
+
+    @Query("SELECT * FROM clients WHERE phone = :phone")
+    fun observeClientByPhone(phone: String): Flow<ClientEntity?>
+
     @Query("SELECT * FROM clients WHERE phone = :phone")
     suspend fun getClientByPhone(phone: String): ClientEntity?
 
@@ -94,6 +103,9 @@ interface ClientDao {
 interface MasterDao {
     @Query("SELECT * FROM masters ORDER BY userId ASC")
     fun observeAllMasters(): Flow<List<MasterEntity>>
+
+    @Query("SELECT * FROM masters ORDER BY userId ASC")
+    suspend fun getAllMastersOnce(): List<MasterEntity>
 
     @Query("SELECT * FROM masters WHERE userId = :userId")
     suspend fun getMaster(userId: Long): MasterEntity?
@@ -192,6 +204,9 @@ interface OperationsDao {
     @Query("SELECT * FROM service_blocks ORDER BY blockDate ASC, blockTime ASC")
     fun observeAllBlocks(): Flow<List<ServiceBlockEntity>>
 
+    @Query("SELECT * FROM service_blocks ORDER BY blockDate ASC, blockTime ASC")
+    suspend fun getAllBlocksOnce(): List<ServiceBlockEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBlock(block: ServiceBlockEntity): Long
 
@@ -247,3 +262,28 @@ interface OperationsDao {
     @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
     suspend fun markNotificationRead(id: Long)
 }
+
+@Dao
+interface StaffDao {
+    @Query("SELECT * FROM staff_users ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, fullName ASC")
+    fun observeAllStaffUsers(): Flow<List<StaffUserEntity>>
+
+    @Query("SELECT * FROM staff_users WHERE LOWER(username) = LOWER(:username) LIMIT 1")
+    suspend fun getStaffByUsername(username: String): StaffUserEntity?
+
+    @Query("SELECT * FROM staff_users WHERE id = :id LIMIT 1")
+    suspend fun getStaffById(id: Long): StaffUserEntity?
+
+    @Query("SELECT COUNT(*) FROM staff_users")
+    suspend fun countStaffUsers(): Int
+
+    @Query("SELECT COUNT(*) FROM staff_users WHERE role = 'owner' AND isActive = 1")
+    suspend fun countActiveOwners(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStaffUser(user: StaffUserEntity): Long
+
+    @Query("DELETE FROM staff_users WHERE id = :id")
+    suspend fun deleteStaffUser(id: Long)
+}
+

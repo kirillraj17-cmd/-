@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,20 +123,20 @@ fun BookingDetailScreen(
     val isMasterReadonlyPrices = currentRole == UserRole.MASTER
     val canEditFields = currentRole == UserRole.OWNER || currentRole == UserRole.MANAGER
 
-    var fullName by remember(currentBooking.id) { mutableStateOf(currentBooking.fullName) }
-    var phone by remember(currentBooking.id) { mutableStateOf(currentBooking.phone) }
-    var vehicleType by remember(currentBooking.id) { mutableStateOf(currentBooking.vehicleType) }
-    var vehicleModel by remember(currentBooking.id) { mutableStateOf(currentBooking.vehicleModel) }
-    var vehicleYear by remember(currentBooking.id) { mutableStateOf(currentBooking.vehicleYear) }
-    var vin by remember(currentBooking.id) { mutableStateOf(currentBooking.vin) }
-    var engineNo by remember(currentBooking.id) { mutableStateOf(currentBooking.engineNo) }
-    var mileageStr by remember(currentBooking.id) { mutableStateOf(currentBooking.mileage?.toString() ?: "") }
-    var serviceType by remember(currentBooking.id) { mutableStateOf(currentBooking.serviceType) }
-    var paymentForm by remember(currentBooking.id) { mutableStateOf(currentBooking.paymentForm) }
-    var isWarranty by remember(currentBooking.id) { mutableStateOf(currentBooking.isWarranty) }
-    var selectedMasterId by remember(currentBooking.id) { mutableStateOf(currentBooking.masterId) }
-    var comment by remember(currentBooking.id) { mutableStateOf(currentBooking.comment) }
-    var managerComment by remember(currentBooking.id) { mutableStateOf(currentBooking.managerComment) }
+    var fullName by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.fullName) }
+    var phone by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.phone) }
+    var vehicleType by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.vehicleType) }
+    var vehicleModel by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.vehicleModel) }
+    var vehicleYear by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.vehicleYear) }
+    var vin by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.vin) }
+    var engineNo by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.engineNo) }
+    var mileageStr by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.mileage?.toString() ?: "") }
+    var serviceType by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.serviceType) }
+    var paymentForm by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.paymentForm) }
+    var isWarranty by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.isWarranty) }
+    var selectedMasterId by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.masterId) }
+    var comment by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.comment) }
+    var managerComment by rememberSaveable(currentBooking.id) { mutableStateOf(currentBooking.managerComment) }
 
     val editWorks = remember(currentBooking.id) { mutableStateListOf<BookingWorkEntity>() }
     val editParts = remember(currentBooking.id) { mutableStateListOf<BookingPartEntity>() }
@@ -155,11 +156,11 @@ fun BookingDetailScreen(
     val liveGrandTotal = liveWorksTotal + livePartsTotal
     val liveDebt = (liveGrandTotal - currentBooking.paidAmount).coerceAtLeast(0)
 
-    var showWorkPicker by remember { mutableStateOf(false) }
-    var showPartPicker by remember { mutableStateOf(false) }
-    var showPaymentDialog by remember { mutableStateOf(false) }
-    var workOrderPreviewText by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var showWorkPicker by rememberSaveable { mutableStateOf(false) }
+    var showPartPicker by rememberSaveable { mutableStateOf(false) }
+    var showPaymentDialog by rememberSaveable { mutableStateOf(false) }
+    var workOrderPreviewText by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var masterDropdownOpen by remember { mutableStateOf(false) }
 
     Scaffold(

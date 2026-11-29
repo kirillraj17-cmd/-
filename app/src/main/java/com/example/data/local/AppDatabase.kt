@@ -18,9 +18,10 @@ import androidx.room.RoomDatabase
         PaymentEntity::class,
         FeedbackEntity::class,
         AuditEventEntity::class,
-        NotificationEntity::class
+        NotificationEntity::class,
+        StaffUserEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun masterDao(): MasterDao
     abstract fun catalogDao(): CatalogDao
     abstract fun operationsDao(): OperationsDao
+    abstract fun staffDao(): StaffDao
 
     companion object {
         @Volatile
@@ -41,7 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "service_moto.db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }
