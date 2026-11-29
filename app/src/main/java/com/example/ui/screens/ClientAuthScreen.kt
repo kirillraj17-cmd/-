@@ -107,7 +107,7 @@ fun ClientAuthScreen(
     val cardBackground = Color(0xF2000000) // Black login window background
 
     Box(modifier = modifier.fillMaxSize()) {
-        // High-quality background photo of orange off-road buggy
+        // High-quality background photo of CFMOTO ATV in forest
         Image(
             painter = painterResource(id = R.drawable.bg_client_auth),
             contentDescription = "Фон сервиса мототехники",
@@ -115,16 +115,16 @@ fun ClientAuthScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gradient dark scrim overlay for superior readability and contrast
+        // Gradient dark scrim overlay for readability while keeping the ATV visible
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x8C0B1220),
-                            Color(0xB80F172A),
-                            Color(0xF20B1220)
+                            Color(0x660B1220),
+                            Color(0x990F172A),
+                            Color(0xDC0B1220)
                         )
                     )
                 )
